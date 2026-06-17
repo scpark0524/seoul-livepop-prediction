@@ -1,0 +1,28 @@
+{
+  "overall": {
+    "ml_acc": 92.93,
+    "base_acc": 91.63,
+    "ml_mae": 1618.8,
+    "base_mae": 1921.8
+  },
+  "holiday": {
+    "ml_acc": 91.28,
+    "base_acc": 83.71,
+    "ml_mae": 1924.0,
+    "base_mae": 3877.5
+  },
+  "big": {
+    "ml_acc": 93.73,
+    "base_acc": 92.52,
+    "ml_mae": 4259.9,
+    "base_mae": 5082.7
+  },
+  "big_holiday": {
+    "ml_acc": 89.47,
+    "base_acc": 74.72,
+    "ml_mae": 7045.4,
+    "base_mae": 16376.5
+  },
+  "n_dong": 424,
+  "avg_pop": 25109
+}

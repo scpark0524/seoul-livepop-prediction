@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>서울 실시간 생활인구 예측</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+  :root{
+    --bg:#0a0e17; --panel:#111827; --panel2:#1a2235; --card:#1e293b;
+    --line:#1e2d3d; --txt:#f1f5f9; --sub:#8896ab; --muted:#64748b;
+    --accent:#3b82f6; --accent2:#60a5fa; --green:#10b981; --emerald:#34d399;
+    --orange:#f59e0b; --red:#ef4444; --purple:#8b5cf6;
+    --up:#ef4444; --down:#3b82f6; --even:#64748b;
+    --glass:rgba(17,24,39,.85);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;font-family:'Inter',-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:var(--bg);color:var(--txt);overflow:hidden}
+
+  /* ── 레이아웃 ── */
+  #app{display:flex;height:100vh}
+  #side{width:400px;min-width:400px;height:100%;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+  #side::-webkit-scrollbar{width:4px}
+  #side::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  #map-wrap{flex:1;position:relative;height:100%}
+  #map{width:100%;height:100%}
+
+  /* ── 사이드 헤더 ── */
+  .side-header{padding:24px 24px 0;flex-shrink:0}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+  .brand-dot{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+  .brand-label{font-size:11px;font-weight:600;color:var(--green);text-transform:uppercase;letter-spacing:1.2px}
+  h1{font-size:22px;font-weight:800;margin-top:8px;letter-spacing:-.5px;line-height:1.3}
+  h1 span{color:var(--accent2)}
+
+  /* ── 날짜 토글 ── */
+  .date-toggle{margin:16px 24px 0;display:flex;gap:6px;flex-shrink:0}
+  .date-toggle button{flex:1;padding:10px 0;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--sub);cursor:pointer;font-size:13px;font-weight:600;transition:all .15s;position:relative}
+  .date-toggle button:hover{border-color:var(--accent);color:var(--txt)}
+  .date-toggle button.on{background:var(--accent);color:white;border-color:var(--accent)}
+  .date-toggle button .dtag{font-size:9px;font-weight:700;letter-spacing:.5px;display:block;margin-bottom:2px;text-transform:uppercase;color:var(--muted)}
+  .date-toggle button.on .dtag{color:rgba(255,255,255,.8)}
+  .date-toggle button.tomorrow{border-left:3px solid var(--purple)}
+  .date-toggle button.tomorrow.on{border-left-color:rgba(255,255,255,.3)}
+
+  /* ── 현재 상태 카드 ── */
+  .now-card{margin:16px 24px 0;background:linear-gradient(135deg,#1e3a5f 0%,#1a2744 100%);border:1px solid rgba(59,130,246,.25);border-radius:16px;padding:20px;position:relative;overflow:hidden;flex-shrink:0}
+  .now-card::before{content:'';position:absolute;top:-50%;right:-30%;width:200px;height:200px;background:radial-gradient(circle,rgba(59,130,246,.08) 0%,transparent 70%);pointer-events:none}
+  .now-time{font-size:13px;color:var(--accent2);font-weight:600;margin-bottom:12px}
+  .now-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .now-stat .label{font-size:11px;color:var(--sub);font-weight:500}
+  .now-stat .value{font-size:28px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+  .now-stat .value.blue{color:var(--accent2)}
+  .now-stat .sub-info{font-size:11px;color:var(--muted);margin-top:4px}
+  .now-vs{margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:10px}
+  .now-vs .vs-label{font-size:11px;color:var(--sub)}
+  .now-vs .vs-val{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+  .now-vs .vs-val.up{color:var(--up)} .now-vs .vs-val.down{color:var(--down)} .now-vs .vs-val.even{color:var(--even)}
+  .now-vs .vs-base{font-size:10px;color:var(--muted)}
+
+  /* ── 날씨 카드 ── */
+  .weather-card{margin:12px 24px 0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;flex-shrink:0}
+  .weather-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .weather-header h3{font-size:11px;color:var(--sub);font-weight:600;letter-spacing:.3px}
+  .weather-source{font-size:9px;color:var(--muted);max-width:150px;text-align:right;line-height:1.3}
+  .weather-main{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+  .weather-icon{font-size:36px;line-height:1}
+  .weather-temp{font-size:32px;font-weight:800;font-variant-numeric:tabular-nums}
+  .weather-temp .deg{font-size:18px;font-weight:600;color:var(--sub)}
+  .weather-temp-range{font-size:11px;color:var(--muted);margin-top:2px}
+  .weather-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px}
+  .weather-item{background:var(--panel2);border-radius:8px;padding:8px 10px;text-align:center}
+  .weather-item .w-icon{font-size:14px;margin-bottom:2px}
+  .weather-item .w-val{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+  .weather-item .w-lab{font-size:9px;color:var(--muted);margin-top:1px}
+  .weather-item.warn{border:1px solid rgba(245,158,11,.3)}
+  .weather-item.bad{border:1px solid rgba(239,68,68,.3)}
+  .air-badge{display:inline-block;font-size:9px;font-weight:600;padding:1px 6px;border-radius:4px}
+  .air-badge.good{background:rgba(16,185,129,.15);color:var(--green)}
+  .air-badge.normal{background:rgba(59,130,246,.15);color:var(--accent2)}
+  .air-badge.bad{background:rgba(245,158,11,.15);color:var(--orange)}
+  .air-badge.worst{background:rgba(239,68,68,.15);color:var(--red)}
+
+  /* ── 지도 모드 토글 ── */
+  .mode-section{padding:16px 24px 0;flex-shrink:0}
+  .mode-section h2{font-size:11px;color:var(--sub);font-weight:600;letter-spacing:.3px;margin-bottom:8px}
+  .mode-toggle{display:flex;gap:6px}
+  .mode-toggle button{flex:1;padding:8px 0;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--sub);cursor:pointer;font-size:12px;font-weight:600;transition:all .15s}
+  .mode-toggle button:hover{border-color:var(--accent);color:var(--txt)}
+  .mode-toggle button.on{color:white;font-weight:700}
+  .mode-toggle button[data-m="pop"].on{background:var(--accent);border-color:var(--accent)}
+  .mode-toggle button[data-m="vs"].on{background:var(--purple);border-color:var(--purple)}
+
+  /* ── 시간 슬라이더 ── */
+  .time-section{padding:16px 24px 0;flex-shrink:0}
+  .time-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .time-header h2{font-size:13px;font-weight:600;color:var(--sub);letter-spacing:.3px}
+  .time-display{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--txt)}
+  .time-display span{font-size:14px;font-weight:500;color:var(--sub)}
+  .slider-wrap{position:relative;margin-bottom:8px}
+  input[type=range]{-webkit-appearance:none;width:100%;height:6px;border-radius:3px;background:var(--panel2);outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--accent);border:3px solid var(--panel);cursor:pointer;box-shadow:0 0 10px rgba(59,130,246,.4)}
+  .time-labels{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:8px}
+  .time-controls{display:flex;gap:8px}
+  .time-btn{flex:1;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);cursor:pointer;font-size:12px;font-weight:500;transition:all .15s;display:flex;align-items:center;justify-content:center;gap:4px}
+  .time-btn:hover{border-color:var(--accent);background:rgba(59,130,246,.08)}
+  .time-btn.active{background:var(--accent);color:white;border-color:var(--accent)}
+  .time-btn svg{width:14px;height:14px}
+
+  /* ── 시간대별 미니 차트 ── */
+  .mini-chart{margin:16px 24px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;flex-shrink:0}
+  .mini-chart h3{font-size:11px;color:var(--sub);font-weight:600;margin-bottom:10px;letter-spacing:.3px}
+  .chart-bars{display:flex;align-items:flex-end;gap:2px;height:60px}
+  .chart-bar{flex:1;border-radius:2px 2px 0 0;transition:all .2s;cursor:pointer;min-width:0}
+  .chart-bar:hover{opacity:.8}
+  .chart-bar.current{box-shadow:0 0 6px var(--accent)}
+
+  /* ── Top 5 랭킹 ── */
+  .rank-section{padding:16px 24px 0;flex-shrink:0}
+  .rank-tabs{display:flex;gap:6px;margin-bottom:10px}
+  .rank-tabs button{flex:1;padding:6px 0;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--sub);cursor:pointer;font-size:11px;font-weight:600;transition:all .15s}
+  .rank-tabs button:hover{border-color:var(--accent);color:var(--txt)}
+  .rank-tabs button.on{background:var(--accent);color:white;border-color:var(--accent)}
+  .rank-tabs button[data-r="up"].on{background:var(--up);border-color:var(--up)}
+  .rank-list{display:flex;flex-direction:column;gap:4px}
+  .rank-item{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--panel2);border-radius:8px;font-size:12px;cursor:pointer;transition:background .1s}
+  .rank-item:hover{background:var(--card)}
+  .rank-num{width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0}
+  .rank-num.gold{background:rgba(245,158,11,.2);color:var(--orange)}
+  .rank-num.silver{background:rgba(139,152,171,.15);color:var(--sub)}
+  .rank-name{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rank-gu{font-size:10px;color:var(--muted);flex-shrink:0}
+  .rank-val{font-weight:700;font-variant-numeric:tabular-nums;flex-shrink:0}
+  .rank-val.up{color:var(--up)} .rank-val.down{color:var(--down)}
+  .rank-sub{font-size:10px;color:var(--muted);flex-shrink:0;min-width:50px;text-align:right}
+
+  /* ── 범례 ── */
+  .legend-section{padding:16px 24px 8px;flex-shrink:0}
+  .legend-title{font-size:11px;color:var(--sub);font-weight:600;margin-bottom:6px;letter-spacing:.3px}
+  .legend-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin-bottom:4px}
+  .legend-bar div{flex:1}
+  .legend-labels{display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}
+
+  /* ── 모델 성능 ── */
+  .perf-section{padding:8px 24px;flex-shrink:0}
+  .perf-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .perf-card h3{font-size:11px;color:var(--sub);font-weight:600;margin-bottom:10px;letter-spacing:.3px}
+  .perf-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .perf-item .perf-val{font-size:20px;font-weight:700;color:var(--green)}
+  .perf-item .perf-lab{font-size:10px;color:var(--muted);margin-top:2px}
+
+  /* ── 풋터 ── */
+  .side-footer{padding:12px 24px 20px;margin-top:auto;border-top:1px solid var(--line)}
+  .side-footer p{font-size:10.5px;color:var(--muted);line-height:1.6}
+  .badge{display:inline-block;font-size:9px;font-weight:600;padding:2px 7px;border-radius:6px;background:rgba(59,130,246,.12);color:var(--accent2);margin-right:4px}
+
+  /* ── 맵 오버레이 ── */
+  .map-overlay{position:absolute;z-index:500;pointer-events:none}
+  .top-bar{top:16px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start}
+  .map-pill{background:var(--glass);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;padding:10px 18px;pointer-events:auto}
+  .map-pill .date-text{font-size:15px;font-weight:700}
+  .map-pill .date-text b{color:var(--accent2)}
+  .map-pill .time-text{font-size:12px;color:var(--sub);margin-top:2px}
+  .map-total{background:var(--glass);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;padding:12px 18px;text-align:right;pointer-events:auto}
+  .map-total .label{font-size:10px;color:var(--sub);font-weight:500}
+  .map-total .num{font-size:22px;font-weight:800;color:var(--emerald);font-variant-numeric:tabular-nums}
+  .map-total .unit{font-size:12px;color:var(--sub)}
+
+  /* ── Leaflet 팝업 ── */
+  .leaflet-popup-content-wrapper{background:var(--panel)!important;color:var(--txt)!important;border:1px solid var(--line)!important;border-radius:14px!important;box-shadow:0 8px 32px rgba(0,0,0,.5)!important}
+  .leaflet-popup-tip{background:var(--panel)!important;border:1px solid var(--line)!important}
+  .leaflet-popup-content{font-family:'Inter',sans-serif!important;margin:14px 16px!important}
+  .pop-name{font-size:15px;font-weight:700;margin-bottom:2px}
+  .pop-gu{font-size:11px;color:var(--sub);margin-bottom:10px}
+  .pop-pred{font-size:28px;font-weight:800;color:var(--accent2)}
+  .pop-pred-unit{font-size:13px;color:var(--sub);font-weight:500}
+  .pop-label{font-size:10px;color:var(--muted);margin-bottom:4px}
+  .pop-vs{display:flex;align-items:center;gap:8px;margin:6px 0 10px;padding:8px 10px;background:var(--panel2);border-radius:8px}
+  .pop-vs .pv-arrow{font-size:16px}
+  .pop-vs .pv-pct{font-size:16px;font-weight:800}
+  .pop-vs .pv-pct.up{color:var(--up)} .pop-vs .pv-pct.down{color:var(--down)} .pop-vs .pv-pct.even{color:var(--even)}
+  .pop-vs .pv-detail{font-size:10px;color:var(--muted);margin-left:auto}
+  .pop-bars{display:flex;align-items:flex-end;gap:1.5px;height:45px;margin:10px 0 4px}
+  .pop-bar{flex:1;border-radius:1.5px 1.5px 0 0;min-width:0}
+  .pop-bar.now{box-shadow:0 0 4px var(--accent)}
+  .pop-hours{display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-bottom:8px}
+  .pop-meta{font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:8px;display:flex;gap:12px}
+  .pop-meta b{color:var(--sub)}
+
+  .leaflet-control-zoom a{background:var(--panel)!important;color:var(--txt)!important;border-color:var(--line)!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <div class="side-header">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <span class="brand-label">실시간 예측</span>
+      </div>
+      <h1>서울 생활인구<br/><span>AI 예측 서비스</span></h1>
+    </div>
+
+    <div class="date-toggle" id="date-toggle"></div>
+
+    <!-- 현재 상태 -->
+    <div class="now-card">
+      <div class="now-time" id="now-time">–</div>
+      <div class="now-stats">
+        <div class="now-stat">
+          <div class="label">현재 시간대 서울 전체</div>
+          <div class="value blue" id="now-total">–</div>
+          <div class="sub-info" id="now-sub">예측 인구</div>
+        </div>
+        <div class="now-stat">
+          <div class="label">최대 인구 시간대</div>
+          <div class="value" id="peak-hour" style="color:var(--orange)">–</div>
+          <div class="sub-info" id="peak-sub">–</div>
+        </div>
+      </div>
+      <div class="now-vs">
+        <div class="vs-label">평년 대비</div>
+        <div class="vs-val even" id="vs-total-pct">–</div>
+        <div class="vs-base" id="vs-total-base">–</div>
+      </div>
+    </div>
+
+    <!-- 날씨 -->
+    <div class="weather-card" id="weather-card" style="display:none">
+      <div class="weather-header">
+        <h3 id="w-title">날씨</h3>
+        <div class="weather-source" id="w-source">–</div>
+      </div>
+      <div class="weather-main">
+        <div class="weather-icon" id="w-icon">☀️</div>
+        <div>
+          <div class="weather-temp" id="w-temp">–<span class="deg">°C</span></div>
+          <div class="weather-temp-range" id="w-range">–</div>
+        </div>
+      </div>
+      <div class="weather-grid">
+        <div class="weather-item">
+          <div class="w-icon">💧</div>
+          <div class="w-val" id="w-humid">–</div>
+          <div class="w-lab">습도</div>
+        </div>
+        <div class="weather-item" id="w-precip-item">
+          <div class="w-icon">🌧️</div>
+          <div class="w-val" id="w-precip">–</div>
+          <div class="w-lab">강수확률</div>
+        </div>
+        <div class="weather-item" id="w-pm25-item">
+          <div class="w-icon">😷</div>
+          <div class="w-val" id="w-pm25">–</div>
+          <div class="w-lab">PM2.5 <span class="air-badge normal" id="w-pm25-badge">–</span></div>
+        </div>
+        <div class="weather-item" id="w-pm10-item">
+          <div class="w-icon">🌫️</div>
+          <div class="w-val" id="w-pm10">–</div>
+          <div class="w-lab">PM10 <span class="air-badge normal" id="w-pm10-badge">–</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 지도 모드 -->
+    <div class="mode-section">
+      <h2>지도 표시</h2>
+      <div class="mode-toggle">
+        <button data-m="pop" class="on">예측 인구</button>
+        <button data-m="vs">평년 대비</button>
+      </div>
+    </div>
+
+    <!-- 시간 슬라이더 -->
+    <div class="time-section">
+      <div class="time-header">
+        <h2>시간대 선택</h2>
+        <div class="time-display" id="time-display">14<span>:00</span></div>
+      </div>
+      <div class="slider-wrap">
+        <input type="range" id="hour" min="0" max="23" value="14"/>
+      </div>
+      <div class="time-labels"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>23시</span></div>
+      <div class="time-controls">
+        <button class="time-btn" id="btn-now" title="현재 시간">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          현재
+        </button>
+        <button class="time-btn" id="btn-play" title="자동 재생">
+          <svg viewBox="0 0 24 24" fill="currentColor" id="play-icon"><polygon points="5 3 19 12 5 21"/></svg>
+          재생
+        </button>
+        <button class="time-btn" id="btn-peak" title="피크 시간">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          피크
+        </button>
+      </div>
+    </div>
+
+    <!-- 미니 차트 -->
+    <div class="mini-chart">
+      <h3>서울 전체 시간대별 예측 인구</h3>
+      <div class="chart-bars" id="chart-bars"></div>
+      <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-top:4px">
+        <span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>23시</span>
+      </div>
+    </div>
+
+    <!-- Top 5 랭킹 -->
+    <div class="rank-section">
+      <div class="rank-tabs">
+        <button data-r="pop" class="on">인구 Top 5</button>
+        <button data-r="up">평년대비 상승 Top 5</button>
+      </div>
+      <div class="rank-list" id="rank-list"></div>
+    </div>
+
+    <!-- 범례 -->
+    <div class="legend-section" id="legend-section">
+      <div class="legend-title" id="legend-title">인구 밀도</div>
+      <div class="legend-bar" id="legend-bar"></div>
+      <div class="legend-labels" id="legend-labels"></div>
+    </div>
+
+    <!-- 모델 성능 -->
+    <div class="perf-section">
+      <div class="perf-card">
+        <h3>모델 검증 성능 (2025년 테스트셋)</h3>
+        <div class="perf-grid">
+          <div class="perf-item"><div class="perf-val" id="p-all">–</div><div class="perf-lab">전체 정확도</div></div>
+          <div class="perf-item"><div class="perf-val" id="p-hol">–</div><div class="perf-lab">공휴일 정확도</div></div>
+          <div class="perf-item"><div class="perf-val" id="p-big">–</div><div class="perf-lab">대형상권 공휴일</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-footer">
+      <p>
+        <span class="badge">LightGBM</span><span class="badge">73개 변수</span><span class="badge">424개 행정동</span><br/>
+        무료 공공데이터만으로 학습한 AI 모델. 평년 = 같은 요일·시간대의 2022~2024 평균.<br/>
+        KAIST 정보경영프로그램 · AI for Business · 7조
+      </p>
+    </div>
+  </div>
+
+  <div id="map-wrap">
+    <div class="map-overlay top-bar">
+      <div class="map-pill">
+        <div class="date-text" id="pill-date">–</div>
+        <div class="time-text" id="pill-time">–</div>
+      </div>
+      <div class="map-total">
+        <div class="label" id="map-vs-summary" style="font-size:11px;font-weight:600">–</div>
+        <div class="label" id="map-weather-summary" style="margin-top:2px;font-size:11px">–</div>
+      </div>
+    </div>
+    <div id="map"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ── 설정 ── */
+const GEO_URLS=[
+  "https://raw.githubusercontent.com/raqoon886/Local_HangJeongDong/master/hangjeongdong_%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C.geojson",
+  "https://cdn.jsdelivr.net/gh/raqoon886/Local_HangJeongDong@master/hangjeongdong_서울특별시.geojson",
+  "https://cdn.jsdelivr.net/gh/vuski/admdongkor@master/ver20230701/HangJeongDong_ver20230701.geojson"
+];
+
+// 인구 모드 색상
+const POP_STOPS=[0,5000,10000,20000,35000,55000,90000];
+const POP_COLORS=["#0d2b45","#13507a","#1f7fb8","#37b6e0","#7fe0c2","#cdf06e","#ffd23f"];
+// 평년대비 모드 색상 (파랑=감소 → 회색=동일 → 빨강=증가)
+const VS_STOPS=[-20,-10,-5,0,5,10,20];
+const VS_COLORS=["#1d4ed8","#3b82f6","#93c5fd","#64748b","#fca5a5","#ef4444","#b91c1c"];
+
+let DAYS=null, META=null, MET=null, GEO=null, layer=null, map=null;
+let state={dayIdx:0, hour:new Date().getHours(), mode:"pop"}; // mode: "pop" | "vs"
+let playTimer=null;
+function CUR(){ return DAYS[state.dayIdx]; }
+
+/* ── 유틸 ── */
+function pick(stops,colors,v){let i=stops.length-1;for(;i>=0;i--)if(v>=stops[i])break;return colors[Math.max(0,Math.min(i,colors.length-1))];}
+function fmt(n){return n==null?"–":Math.round(n).toLocaleString("ko-KR");}
+function fmtMan(n){return (n/10000).toFixed(1)+"만";}
+function pctSign(v){return v>0?"+"+v.toFixed(1)+"%":v.toFixed(1)+"%";}
+function pctClass(v){return v>1?"up":v<-1?"down":"even";}
+
+function codeOf(props){
+  let c=props.adm_cd2||props.ADM_CD2||props.adm_cd||props.ADM_CD||props.code||props.EMD_CD;
+  if(c==null)return null;
+  c=String(c).replace(/[^0-9]/g,"");
+  if(c.length>=10)return parseInt(c.slice(0,8));
+  if(c.length===8)return parseInt(c);
+  if(c.length===7)return parseInt(c)*10;
+  return parseInt(c);
+}
+
+function getVals(code){
+  const rec=CUR().data[String(code)];
+  if(!rec)return null;
+  const m=rec.m[state.hour], b=rec.b[state.hour];
+  const pct=b>0?((m-b)/b*100):0;
+  return {m,b,pct};
+}
+
+/* ── 색상 ── */
+function colorPop(v){return v==null?"#1a2235":pick(POP_STOPS,POP_COLORS,v);}
+function colorVs(v){return v==null?"#1a2235":pick(VS_STOPS,VS_COLORS,v);}
+function colorFor(code){
+  const v=getVals(code);
+  if(!v)return "#1a2235";
+  return state.mode==="vs"?colorVs(v.pct):colorPop(v.m);
+}
+
+/* ── 스타일 ── */
+function styleFeat(f){
+  const c=colorFor(codeOf(f.properties));
+  return{fillColor:c,weight:.6,color:"rgba(10,14,23,.6)",fillOpacity:c==="#1a2235"?.1:.82};
+}
+
+/* ── 팝업 ── */
+let activePopup={lyr:null, code:null};
+
+function renderPopup(code, lyr){
+  const rec=CUR().data[String(code)];
+  const meta=META[String(code)]||{};
+  const name=meta.name||"";
+  const gu=meta.gu||"";
+
+  let html=`<div class="pop-name">${name}</div><div class="pop-gu">${gu}</div>`;
+
+  if(rec){
+    const m=rec.m[state.hour], b=rec.b[state.hour];
+    const pct=b>0?((m-b)/b*100):0;
+    const cls=pctClass(pct);
+    const arrow=pct>1?"▲":pct<-1?"▼":"–";
+
+    html+=`<div class="pop-label">${state.hour}시 예측 인구</div>`;
+    html+=`<div class="pop-pred">${fmt(m)}<span class="pop-pred-unit"> 명</span></div>`;
+
+    html+=`<div class="pop-vs">`;
+    html+=`<span class="pv-arrow">${arrow}</span>`;
+    html+=`<span class="pv-pct ${cls}">${pctSign(pct)}</span>`;
+    html+=`<span class="pv-detail">평년 ${fmt(b)}명</span>`;
+    html+=`</div>`;
+
+    const maxV=Math.max(...rec.m,...rec.b);
+    html+=`<div style="font-size:9px;color:var(--muted);margin-bottom:2px">━ 예측 &nbsp; ┄ 평년 &nbsp; <span style="opacity:.6">클릭하여 시간 이동</span></div>`;
+    html+=`<div class="pop-bars">`;
+    for(let h=0;h<24;h++){
+      const mh=rec.m[h], bh=rec.b[h];
+      const mRatio=maxV>0?(mh/maxV*100):0;
+      const bRatio=maxV>0?(bh/maxV*100):0;
+      const isCur=h===state.hour;
+      const mCol=isCur?"var(--accent2)":"rgba(59,130,246,.4)";
+      html+=`<div class="pop-bar${isCur?' now':''}" data-h="${h}" style="height:${Math.max(mRatio,3)}%;background:${mCol};position:relative;cursor:pointer" title="${h}시: 예측${fmt(mh)} / 평년${fmt(bh)}">`;
+      html+=`<div style="position:absolute;bottom:0;left:0;width:100%;height:${Math.max(bRatio,2)}%;border-top:1.5px dashed rgba(255,255,255,.35);pointer-events:none"></div>`;
+      html+=`</div>`;
+    }
+    html+=`</div>`;
+    html+=`<div class="pop-hours"><span>0시</span><span>12시</span><span>23시</span></div>`;
+  }else{
+    html+=`<div style="color:var(--muted);font-size:12px;margin-top:8px">예측 데이터 없음</div>`;
+  }
+  if(meta.workers!=null){
+    html+=`<div class="pop-meta"><span>종사자 <b>${fmt(meta.workers)}</b></span><span>사업체 <b>${fmt(meta.biz)}</b></span></div>`;
+  }
+  return html;
+}
+
+function openDongPopup(code, lyr){
+  activePopup={lyr, code};
+  const html=renderPopup(code, lyr);
+  lyr.bindPopup(html,{maxWidth:280}).openPopup();
+
+  // 팝업 열린 후 바 클릭 이벤트 바인딩
+  setTimeout(()=>{
+    const popup=lyr.getPopup();
+    if(!popup)return;
+    const el=popup.getElement();
+    if(!el)return;
+    el.querySelectorAll('.pop-bar[data-h]').forEach(bar=>{
+      bar.addEventListener('click',(e)=>{
+        e.stopPropagation();
+        const h=parseInt(bar.dataset.h);
+        state.hour=h;
+        updateAll();
+        // 팝업 내용 갱신
+        const newHtml=renderPopup(code, lyr);
+        popup.setContent(newHtml);
+        // 다시 바인딩
+        setTimeout(()=>{
+          const el2=popup.getElement();
+          if(!el2)return;
+          el2.querySelectorAll('.pop-bar[data-h]').forEach(bar2=>{
+            bar2.addEventListener('click',(e2)=>{
+              e2.stopPropagation();
+              state.hour=parseInt(bar2.dataset.h);
+              updateAll();
+              popup.setContent(renderPopup(code,lyr));
+              // 3단계 바인딩은 updateAll에서 처리
+            });
+          });
+        },50);
+      });
+    });
+  },50);
+}
+
+function onEach(f,lyr){
+  lyr.on("click",()=>{
+    const code=codeOf(f.properties);
+    openDongPopup(code, lyr);
+  });
+}
+
+/* ── 범례 ── */
+function buildLegend(){
+  const barEl=document.getElementById("legend-bar");
+  const labEl=document.getElementById("legend-labels");
+  const titleEl=document.getElementById("legend-title");
+
+  if(state.mode==="vs"){
+    titleEl.textContent="평년 대비 증감 (%)";
+    barEl.innerHTML=VS_COLORS.map(c=>`<div style="background:${c}"></div>`).join("");
+    labEl.innerHTML=VS_STOPS.map(s=>`<span>${s>0?"+":""}${s}%</span>`).join("");
+  }else{
+    titleEl.textContent="인구 밀도";
+    barEl.innerHTML=POP_COLORS.map(c=>`<div style="background:${c}"></div>`).join("");
+    const lbls=["0","5천","1만","2만","3.5만","5.5만","9만+"];
+    labEl.innerHTML=lbls.map(s=>`<span>${s}</span>`).join("");
+  }
+}
+
+/* ── 업데이트 ── */
+function updateAll(){
+  const day=CUR();
+  if(layer)layer.setStyle(styleFeat);
+
+  const h=state.hour;
+  const hStr=String(h).padStart(2,'0');
+  document.getElementById("time-display").innerHTML=`${hStr}<span>:00</span>`;
+  document.getElementById("hour").value=h;
+
+  // 맵 오버레이
+  const total=day.hourly_total[h];
+  const tagStr=day.tag?`[${day.tag}] `:"";
+  document.getElementById("pill-date").innerHTML=`<b>${tagStr}${day.label}</b>`;
+  const modeLabel=state.mode==="vs"?"평년 대비":"예측 인구";
+  document.getElementById("pill-time").textContent=`${hStr}:00 · ${modeLabel}`;
+
+  // KPI 카드
+  document.getElementById("now-total").textContent=fmtMan(total);
+  document.getElementById("now-sub").textContent=`${fmt(total)}명 예측`;
+  const peakH=day.hourly_total.indexOf(Math.max(...day.hourly_total));
+  document.getElementById("peak-hour").textContent=`${peakH}시`;
+  document.getElementById("peak-sub").textContent=`${fmtMan(day.hourly_total[peakH])} 예측`;
+  document.getElementById("now-time").textContent=`📍 ${tagStr}${day.label} · ${hStr}:00 예측`;
+
+  // 서울 전체 평년 대비
+  let totalBase=0;
+  for(const code in day.data){
+    totalBase+=day.data[code].b[h]||0;
+  }
+  const totalPct=totalBase>0?((total-totalBase)/totalBase*100):0;
+  const vsEl=document.getElementById("vs-total-pct");
+  vsEl.textContent=(totalPct>0?"▲ ":"▼ ")+pctSign(totalPct);
+  vsEl.className="vs-val "+pctClass(totalPct);
+  document.getElementById("vs-total-base").textContent=`평년 ${fmtMan(totalBase)} (${fmt(totalBase)}명)`;
+
+  // 맵 평년대비 요약
+  const vsText=`평년 대비 ${totalPct>0?"▲":"▼"} ${pctSign(totalPct)}`;
+  document.getElementById("map-vs-summary").textContent=vsText;
+  document.getElementById("map-vs-summary").style.color=totalPct>1?"var(--up)":totalPct<-1?"var(--down)":"var(--even)";
+
+  // 날씨
+  if(day.weather){
+    const w=day.weather;
+    const hh=w.hourly&&w.hourly[h];
+    if(hh){
+      document.getElementById("map-weather-summary").textContent=
+        `${hh.icon} ${hh.temp}°C · 강수 ${hh.precip_prob}% · 습도 ${hh.humidity}%`;
+    }else{
+      document.getElementById("map-weather-summary").textContent=
+        `${w.precip_type==="비"?"🌧":"☀"} ${w.temp}°C · 습도 ${w.humidity}%`;
+    }
+  }
+
+  buildMiniChart();
+  buildWeather();
+  buildLegend();
+  buildRanking();
+
+  // 열린 팝업 갱신
+  if(activePopup.lyr && activePopup.code){
+    const popup=activePopup.lyr.getPopup();
+    if(popup && popup.isOpen()){
+      popup.setContent(renderPopup(activePopup.code, activePopup.lyr));
+      setTimeout(()=>{
+        const el=popup.getElement();
+        if(!el)return;
+        el.querySelectorAll('.pop-bar[data-h]').forEach(bar=>{
+          bar.addEventListener('click',(e)=>{
+            e.stopPropagation();
+            state.hour=parseInt(bar.dataset.h);
+            updateAll();
+          });
+        });
+      },50);
+    }
+  }
+
+  // 날짜 토글
+  document.querySelectorAll('#date-toggle button').forEach((btn,i)=>{
+    btn.classList.toggle('on',i===state.dayIdx);
+  });
+  // 모드 토글
+  document.querySelectorAll('.mode-toggle button').forEach(btn=>{
+    btn.classList.toggle('on',btn.dataset.m===state.mode);
+  });
+}
+
+function buildDateToggle(){
+  const el=document.getElementById("date-toggle");el.innerHTML="";
+  DAYS.forEach((d,i)=>{
+    const btn=document.createElement("button");
+    btn.className=(i===0?"on":"")+(i>0?" tomorrow":"");
+    btn.innerHTML=`<span class="dtag">${d.tag}</span>${d.label}`;
+    btn.onclick=()=>{state.dayIdx=i;updateAll();};
+    el.appendChild(btn);
+  });
+}
+
+function buildMiniChart(){
+  const day=CUR();
+  const el=document.getElementById("chart-bars");
+  const maxV=Math.max(...day.hourly_total);
+  el.innerHTML="";
+  day.hourly_total.forEach((v,i)=>{
+    const bar=document.createElement("div");
+    bar.className="chart-bar"+(i===state.hour?" current":"");
+    const pct=maxV>0?(v/maxV*100):0;
+    bar.style.height=Math.max(pct,4)+"%";
+    bar.style.background=i===state.hour?"var(--accent2)":"rgba(59,130,246,.4)";
+    bar.title=`${i}시: ${fmt(v)}명`;
+    bar.onclick=()=>{state.hour=i;updateAll();};
+    el.appendChild(bar);
+  });
+}
+
+function buildMetrics(){
+  document.getElementById("p-all").textContent=MET.overall.ml_acc+"%";
+  document.getElementById("p-hol").textContent=MET.holiday.ml_acc+"%";
+  document.getElementById("p-big").textContent=MET.big_holiday.ml_acc+"%";
+}
+
+function buildWeather(){
+  const w=CUR().weather;
+  if(!w)return;
+  document.getElementById("weather-card").style.display="";
+  const h=state.hour;
+  const hh=w.hourly&&w.hourly[h];
+  const temp=hh?hh.temp:w.temp;
+  const humidity=hh?hh.humidity:w.humidity;
+  const icon=hh?hh.icon:(w.precip_type==="비"?"🌧️":"☀️");
+  const desc=hh?hh.desc:"";
+  const precipProb=hh?hh.precip_prob:null;
+
+  document.getElementById("w-title").textContent=hh?`${h}시 날씨`:"날씨 요약";
+  document.getElementById("w-temp").innerHTML=`${temp!=null?temp:"–"}<span class="deg">°C</span>`;
+  document.getElementById("w-range").textContent=
+    (w.temp_min!=null&&w.temp_max!=null)?`${desc} · 최저 ${w.temp_min}° / 최고 ${w.temp_max}°`:(desc||"");
+  document.getElementById("w-icon").textContent=icon;
+  document.getElementById("w-humid").textContent=(humidity!=null?humidity:"–")+"%";
+
+  const precipEl=document.getElementById("w-precip");
+  const precipItem=document.getElementById("w-precip-item");
+  if(precipProb!=null){
+    precipEl.textContent=precipProb+"%";
+    precipItem.className="weather-item"+(precipProb>=60?" warn":"");
+  }else{ precipEl.textContent="–"; }
+
+  document.getElementById("w-pm25").textContent=(w.pm25||"–")+"㎍";
+  const pm25b=document.getElementById("w-pm25-badge");
+  pm25b.textContent=w.pm25_grade||"–";
+  pm25b.className="air-badge "+gradeClass(w.pm25_grade);
+  document.getElementById("w-pm25-item").className="weather-item"+(w.pm25_grade==="매우나쁨"?" bad":w.pm25_grade==="나쁨"?" warn":"");
+
+  document.getElementById("w-pm10").textContent=(w.pm10||"–")+"㎍";
+  const pm10b=document.getElementById("w-pm10-badge");
+  pm10b.textContent=w.pm10_grade||"–";
+  pm10b.className="air-badge "+gradeClass(w.pm10_grade);
+  document.getElementById("w-pm10-item").className="weather-item"+(w.pm10_grade==="매우나쁨"?" bad":w.pm10_grade==="나쁨"?" warn":"");
+
+  document.getElementById("w-source").textContent=w.source||"";
+}
+
+/* ── 랭킹 ── */
+let rankMode="pop"; // "pop" | "up"
+
+function buildRanking(){
+  const day=CUR();
+  const h=state.hour;
+  const items=[];
+  for(const code in day.data){
+    const rec=day.data[code];
+    const m=rec.m[h], b=rec.b[h];
+    const pct=b>100?((m-b)/b*100):0;
+    const meta=META[code]||{};
+    items.push({code,m,b,pct,name:meta.name||code,gu:meta.gu||""});
+  }
+
+  if(rankMode==="pop"){
+    items.sort((a,b)=>b.m-a.m);
+  }else{
+    items.sort((a,b)=>b.pct-a.pct);
+  }
+
+  const top5=items.slice(0,5);
+  const el=document.getElementById("rank-list");
+  el.innerHTML="";
+  top5.forEach((item,i)=>{
+    const div=document.createElement("div");
+    div.className="rank-item";
+    const numCls=i<1?"gold":"silver";
+    if(rankMode==="pop"){
+      div.innerHTML=`<div class="rank-num ${numCls}">${i+1}</div>`
+        +`<div class="rank-name">${item.name}</div>`
+        +`<div class="rank-gu">${item.gu}</div>`
+        +`<div class="rank-val">${fmt(item.m)}명</div>`
+        +`<div class="rank-sub ${pctClass(item.pct)}">${pctSign(item.pct)}</div>`;
+    }else{
+      div.innerHTML=`<div class="rank-num ${numCls}">${i+1}</div>`
+        +`<div class="rank-name">${item.name}</div>`
+        +`<div class="rank-gu">${item.gu}</div>`
+        +`<div class="rank-val up">${pctSign(item.pct)}</div>`
+        +`<div class="rank-sub">${fmt(item.m)}명</div>`;
+    }
+    // 클릭 시 해당 동으로 이동
+    div.onclick=()=>{
+      if(!GEO||!layer)return;
+      layer.eachLayer(lyr=>{
+        if(lyr.feature&&String(codeOf(lyr.feature.properties))===item.code){
+          map.fitBounds(lyr.getBounds(),{maxZoom:14,padding:[50,50]});
+          openDongPopup(parseInt(item.code), lyr);
+        }
+      });
+    };
+    el.appendChild(div);
+  });
+
+  // 탭 활성화
+  document.querySelectorAll('.rank-tabs button').forEach(btn=>{
+    btn.classList.toggle('on',btn.dataset.r===rankMode);
+  });
+}
+
+function gradeClass(g){
+  if(g==="좋음")return"good";if(g==="보통")return"normal";if(g==="나쁨")return"bad";if(g==="매우나쁨")return"worst";return"normal";
+}
+
+/* ── GeoJSON ── */
+async function loadGeo(){
+  for(const u of GEO_URLS){
+    try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();
+      j.features=j.features.filter(f=>{const c=codeOf(f.properties);return c&&String(c).startsWith("11");});
+      return j;
+    }catch(e){console.warn("geo fail",u,e);}
+  }
+  return null;
+}
+
+/* ── 초기화 ── */
+async function init(){
+  map=L.map("map",{zoomControl:true,attributionControl:false}).setView([37.5663,126.9779],11);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",{maxZoom:18}).addTo(map);
+
+  const [t,m,v]=await Promise.all([
+    fetch("./data/today_predictions.json").then(r=>r.json()),
+    fetch("./data/dong_meta.json").then(r=>r.json()),
+    fetch("./data/val_metrics.json").then(r=>r.json())
+  ]);
+  DAYS=t.days||[t]; META=m; MET=v;
+
+  buildDateToggle();
+  buildMetrics();
+
+  GEO=await loadGeo();
+  if(!GEO){console.error("GeoJSON 로드 실패");return;}
+  layer=L.geoJSON(GEO,{style:styleFeat,onEachFeature:onEach}).addTo(map);
+  updateAll();
+}
+
+/* ── 이벤트 ── */
+document.getElementById("hour").addEventListener("input",e=>{state.hour=+e.target.value;updateAll();});
+document.getElementById("btn-now").onclick=()=>{state.hour=new Date().getHours();updateAll();};
+document.getElementById("btn-peak").onclick=()=>{const ht=CUR().hourly_total;state.hour=ht.indexOf(Math.max(...ht));updateAll();};
+
+document.getElementById("btn-play").onclick=function(){
+  if(playTimer){clearInterval(playTimer);playTimer=null;
+    document.getElementById("play-icon").innerHTML='<polygon points="5 3 19 12 5 21"/>';
+    this.classList.remove("active");return;
+  }
+  this.classList.add("active");
+  document.getElementById("play-icon").innerHTML='<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+  playTimer=setInterval(()=>{state.hour=(state.hour+1)%24;updateAll();},600);
+};
+
+// 모드 토글
+document.querySelectorAll('.mode-toggle button').forEach(btn=>{
+  btn.onclick=()=>{state.mode=btn.dataset.m;updateAll();};
+});
+
+// 랭킹 탭
+document.querySelectorAll('.rank-tabs button').forEach(btn=>{
+  btn.onclick=()=>{rankMode=btn.dataset.r;buildRanking();};
+});
+
+init();
+</script>
+</body>
+</html>
